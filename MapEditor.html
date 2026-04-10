@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grid Editor</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;700;800&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0d0f14; --surface: #161920; --panel: #1c202b;
+    --border: #2a2f3d; --accent: #4fffb0; --accent2: #ff4f82;
+    --text: #e2e8f0; --muted: #6b7590; --hover: #252b3b; --selected: #2a3550;
+  }
+  html, body { width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font-family:'JetBrains Mono',monospace; }
+  #app { display:flex; height:100vh; width:100vw; }
+
+  #sidebar { width:240px; min-width:240px; background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; z-index:10; }
+  #sidebar-header { padding:16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+  #sidebar-header .title { font-family:'Syne',sans-serif; font-size:11px; font-weight:800; letter-spacing:.15em; text-transform:uppercase; color:var(--muted); }
+  #btn-add { width:26px; height:26px; border-radius:6px; background:var(--accent); color:#000; border:none; cursor:pointer; font-size:18px; font-weight:700; display:flex; align-items:center; justify-content:center; transition:transform .12s; }
+  #btn-add:hover { transform:scale(1.1); }
+
+  #cube-list { flex:1; overflow-y:auto; padding:8px; }
+  #cube-list::-webkit-scrollbar { width:4px; }
+  #cube-list::-webkit-scrollbar-thumb { background:var(--border); border-radius:4px; }
+
+  .cube-item { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:8px; cursor:pointer; transition:background .1s; border:1px solid transparent; }
+  .cube-item:hover { background:var(--hover); }
+  .cube-item.active { background:var(--selected); border-color:var(--accent); }
+  #eraser-item.active { background:var(--selected); border-color:var(--accent2); }
+  .cube-swatch { width:28px; height:28px; border-radius:5px; flex-shrink:0; border:1px solid rgba(255,255,255,0.15); display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:700; }
+  .cube-info { flex:1; overflow:hidden; }
+  .cube-name { font-size:12px; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cube-type { font-size:10px; color:var(--muted); margin-top:1px; }
+  .cube-del { background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:2px 4px; border-radius:4px; opacity:0; transition:opacity .1s,color .1s; }
+  .cube-item:hover .cube-del { opacity:1; }
+  .cube-del:hover { color:var(--accent2); }
+
+  #sidebar-footer { border-top:1px solid var(--border); padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .info-row { font-size:10px; color:var(--muted); display:flex; justify-content:space-between; }
+  .info-val { color:var(--accent); font-weight:600; }
+
+  .fbtn { border:none; border-radius:8px; padding:9px; font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; letter-spacing:.07em; cursor:pointer; text-transform:uppercase; transition:opacity .15s; width:100%; }
+  .fbtn:hover { opacity:.8; }
+  .fbtn.primary   { background:var(--accent); color:#000; }
+  .fbtn.secondary { background:var(--border); color:var(--text); font-size:10px; padding:8px; }
+  .fbtn.danger    { background:transparent; color:var(--accent2); border:1px solid var(--accent2); }
+  .frow { display:flex; gap:6px; }
+  .frow .fbtn { flex:1; }
+
+  #canvas-wrap { flex:1; position:relative; overflow:hidden; cursor:crosshair;
+    background: radial-gradient(ellipse at 20% 20%,rgba(78,255,176,.04) 0%,transparent 55%),
+                radial-gradient(ellipse at 80% 80%,rgba(255,79,130,.04) 0%,transparent 55%), var(--bg); }
+  #grid-canvas { position:absolute; top:0; left:0; image-rendering:pixelated; }
+  #coords-hud { position:absolute; bottom:14px; right:14px; background:rgba(13,15,20,.85); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-size:11px; color:var(--muted); pointer-events:none; backdrop-filter:blur(8px); }
+  #coords-hud span { color:var(--accent); font-weight:600; }
+  #zoom-hud { position:absolute; bottom:14px; left:14px; background:rgba(13,15,20,.85); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-size:11px; color:var(--muted); display:flex; gap:8px; align-items:center; backdrop-filter:blur(8px); }
+  #zoom-hud button { background:var(--border); border:none; color:var(--text); width:20px; height:20px; border-radius:4px; cursor:pointer; font-size:14px; display:flex; align-items:center; justify-content:center; }
+  #zoom-hud button:hover { background:var(--hover); }
+
+  .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.7); backdrop-filter:blur(4px); z-index:100; align-items:center; justify-content:center; }
+  .overlay.open { display:flex; }
+  .mbox { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:28px; width:360px; box-shadow:0 24px 60px rgba(0,0,0,.6); animation:pop-in .18s cubic-bezier(.34,1.56,.64,1); }
+  .mbox.wide { width:400px; }
+  @keyframes pop-in { from{opacity:0;transform:scale(.88) translateY(10px)} to{opacity:1;transform:scale(1) translateY(0)} }
+  .mbox h2 { font-family:'Syne',sans-serif; font-size:16px; font-weight:800; margin-bottom:16px; color:var(--text); }
+  .mbox .sub { font-size:11px; color:var(--muted); margin-bottom:16px; line-height:1.6; }
+  .field { margin-bottom:14px; }
+  .field label { display:block; font-size:10px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:6px; }
+  .field input { width:100%; background:var(--surface); border:1px solid var(--border); border-radius:8px; color:var(--text); font-family:'JetBrains Mono',monospace; font-size:13px; padding:9px 12px; outline:none; transition:border-color .15s; }
+  .field input:focus { border-color:var(--accent); }
+  .field input[type="color"] { height:40px; padding:4px 8px; cursor:pointer; }
+  #modal-preview { width:100%; height:60px; border-radius:8px; border:1px solid var(--border); margin-bottom:16px; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; }
+  #error-msg { font-size:10px; color:var(--accent2); margin-bottom:10px; min-height:14px; }
+  .mbtns { display:flex; gap:10px; }
+  .mbtns button { flex:1; padding:10px; border-radius:8px; border:none; font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; cursor:pointer; text-transform:uppercase; letter-spacing:.08em; }
+  .mbtns button:hover { opacity:.8; }
+  .btn-cancel { background:var(--border); color:var(--muted); }
+  .btn-ok { background:var(--accent); color:#000; }
+  .stat-box { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:14px; font-size:11px; color:var(--muted); line-height:1.8; }
+  .chkrow { font-size:10px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer; margin-bottom:8px; }
+  .chkrow input { accent-color:var(--accent); width:14px; height:14px; }
+  #type-import-list { max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <span class="title">Explorer</span>
+      <button id="btn-add" title="Add cube type">+</button>
+    </div>
+    <div id="cube-list">
+      <div id="eraser-item" class="cube-item">
+        <div class="cube-swatch" style="background:#1c202b;border-color:#444;font-size:16px;">&#10005;</div>
+        <div class="cube-info">
+          <div class="cube-name">Eraser</div>
+          <div class="cube-type">right-click also works</div>
+        </div>
+      </div>
+    </div>
+    <div id="sidebar-footer">
+      <div class="info-row"><span>grid</span><span class="info-val">229 x 229</span></div>
+      <div class="info-row"><span>placed</span><span class="info-val" id="placed-count">0</span></div>
+      <button class="fbtn primary"   id="btn-export-txt">Export grid .txt</button>
+      <div class="frow">
+        <button class="fbtn secondary" id="btn-export-map">Export map</button>
+        <button class="fbtn secondary" id="btn-import-map">Import map</button>
+      </div>
+      <div class="frow">
+        <button class="fbtn secondary" id="btn-export-types">Export types</button>
+        <button class="fbtn secondary" id="btn-import-types">Import types</button>
+      </div>
+      <button class="fbtn danger" id="btn-clear">Clear all</button>
+      <input type="file" id="inp-map-file"   accept=".json" style="display:none">
+      <input type="file" id="inp-types-file" accept=".json" style="display:none">
+    </div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="grid-canvas"></canvas>
+    <div id="coords-hud">x: <span id="hud-x">--</span> &nbsp; y: <span id="hud-y">--</span></div>
+    <div id="zoom-hud">
+      <button id="btn-zoom-out">-</button>
+      <span id="zoom-label">100%</span>
+      <button id="btn-zoom-in">+</button>
+    </div>
+  </div>
+</div>
+
+<!-- ADD TYPE MODAL -->
+<div id="modal-new" class="overlay">
+  <div class="mbox">
+    <h2>New Cube Type</h2>
+    <div class="field"><label>Identifier (display name)</label><input id="inp-name" type="text" placeholder="e.g. grass" maxlength="20"></div>
+    <div class="field"><label>Type key (used in export)</label><input id="inp-type" type="text" placeholder="e.g. g" maxlength="4"></div>
+    <div class="field"><label>Color</label><input id="inp-color" type="color" value="#4fffb0"></div>
+    <div id="modal-preview">preview</div>
+    <div id="error-msg"></div>
+    <div class="mbtns">
+      <button class="btn-cancel" id="btn-new-cancel">Cancel</button>
+      <button class="btn-ok"     id="btn-new-ok">Add</button>
+    </div>
+  </div>
+</div>
+
+<!-- IMPORT TYPES MODAL -->
+<div id="modal-import-types" class="overlay">
+  <div class="mbox wide">
+    <h2>Import Cube Types</h2>
+    <p class="sub" id="types-summary"></p>
+    <div id="type-import-list"></div>
+    <label class="chkrow"><input type="checkbox" id="chk-types-replace"> Replace all existing types</label>
+    <div class="mbtns">
+      <button class="btn-cancel" id="btn-types-cancel">Cancel</button>
+      <button class="btn-ok"     id="btn-types-ok">Import</button>
+    </div>
+  </div>
+</div>
+
+<!-- IMPORT MAP MODAL -->
+<div id="modal-import-map" class="overlay">
+  <div class="mbox">
+    <h2>Import Map</h2>
+    <p class="sub" id="map-summary"></p>
+    <div class="stat-box" id="map-stats"></div>
+    <label class="chkrow"><input type="checkbox" id="chk-map-types"   checked> Also import embedded cube types</label>
+    <label class="chkrow"><input type="checkbox" id="chk-map-replace" checked> Replace current map (uncheck = merge)</label>
+    <div class="mbtns">
+      <button class="btn-cancel" id="btn-map-cancel">Cancel</button>
+      <button class="btn-ok"     id="btn-map-ok">Import</button>
+    </div>
+  </div>
+</div>
+
+<script>
+var GRID = 229;
+var HALF = 114;
+var CELL = 32;
+
+function toWorld(gx, gy)   { return { wx: gx - HALF, wy: HALF - gy }; }
+function fromWorld(wx, wy) { return { gx: wx + HALF, gy: HALF - wy }; }
+
+var cubeTypes = [
+  { id:'grass', type:'g', color:'#4a9e3f', textColor:'#000' },
+  { id:'water', type:'w', color:'#2a7cc7', textColor:'#fff' },
+  { id:'stone', type:'s', color:'#888fa0', textColor:'#000' }
+];
+
+var grid = [];
+for (var _r = 0; _r < GRID; _r++) { grid.push(new Array(GRID).fill(null)); }
+
+var placedCount = 0;
+var selectedId  = cubeTypes[0].id;
+var offsetX = 0, offsetY = 0, zoom = 1;
+var isPainting = false, isPanning = false;
+var panStart   = { x:0, y:0, ox:0, oy:0 };
+var lastHover  = { cx:-1, cy:-1 };
+
+var canvas = document.getElementById('grid-canvas');
+var ctx    = canvas.getContext('2d');
+var wrap   = document.getElementById('canvas-wrap');
+
+function getCubeById(id)   { for (var i=0;i<cubeTypes.length;i++) if(cubeTypes[i].id===id)   return cubeTypes[i]; return null; }
+function getCubeByType(t)  { for (var i=0;i<cubeTypes.length;i++) if(cubeTypes[i].type===t)  return cubeTypes[i]; return null; }
+
+function contrastColor(hex) {
+  var r = parseInt(hex.slice(1,3),16);
+  var g = parseInt(hex.slice(3,5),16);
+  var b = parseInt(hex.slice(5,7),16);
+  return (0.299*r + 0.587*g + 0.114*b) > 140 ? '#000000' : '#ffffff';
+}
+
+function canvasToGrid(cx, cy) {
+  var cellPx = CELL * zoom;
+  return { gx: Math.floor((cx - offsetX) / cellPx), gy: Math.floor((cy - offsetY) / cellPx) };
+}
+
+function updatePlacedCount() {
+  document.getElementById('placed-count').textContent = placedCount;
+}
+
+function resize() {
+  canvas.width  = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+  draw();
+}
+
+function draw() {
+  var W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  var cellPx = CELL * zoom;
+
+  var startX = Math.max(0, Math.floor(-offsetX / cellPx));
+  var startY = Math.max(0, Math.floor(-offsetY / cellPx));
+  var endX   = Math.min(GRID-1, Math.ceil((W - offsetX) / cellPx));
+  var endY   = Math.min(GRID-1, Math.ceil((H - offsetY) / cellPx));
+
+  for (var gy = startY; gy <= endY; gy++) {
+    for (var gx = startX; gx <= endX; gx++) {
+      var px  = offsetX + gx * cellPx;
+      var py  = offsetY + gy * cellPx;
+      var key = grid[gy][gx];
+
+      if (key) {
+        var ct = getCubeByType(key);
+        if (ct) {
+          ctx.fillStyle = ct.color;
+          ctx.fillRect(px+0.5, py+0.5, cellPx-1, cellPx-1);
+          if (cellPx >= 20) {
+            ctx.fillStyle = ct.textColor || contrastColor(ct.color);
+            var fs = Math.max(7, Math.min(12, cellPx * 0.28));
+            ctx.font = '600 ' + fs + 'px JetBrains Mono,monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(ct.id.slice(0, Math.floor(cellPx/(fs*0.6))), px+cellPx/2, py+cellPx/2);
+          }
+        }
+      }
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(px+0.5, py+0.5, cellPx-1, cellPx-1);
+    }
+  }
+
+  // hover
+  var hcx = lastHover.cx, hcy = lastHover.cy;
+  if (hcx >= 0 && hcx < GRID && hcy >= 0 && hcy < GRID) {
+    var hpx = offsetX + hcx * cellPx, hpy = offsetY + hcy * cellPx;
+    var hct = getCubeById(selectedId);
+    ctx.strokeStyle = selectedId === '__eraser__' ? 'rgba(255,79,130,0.7)' : (hct ? hct.color : 'rgba(78,255,176,0.7)');
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hpx+1, hpy+1, cellPx-2, cellPx-2);
+  }
+
+  // grid border
+  var bw = GRID * cellPx, bh = GRID * cellPx;
+  ctx.strokeStyle = 'rgba(78,255,176,0.25)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(offsetX, offsetY, bw, bh);
+
+  // axis lines
+  var axisY = offsetY + (HALF + 0.5) * cellPx;
+  var axisX = offsetX + (HALF + 0.5) * cellPx;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,79,130,0.45)'; ctx.lineWidth = 1.5;
+  ctx.setLineDash([6,4]);
+  ctx.beginPath(); ctx.moveTo(offsetX, axisY); ctx.lineTo(offsetX+bw, axisY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(axisX, offsetY); ctx.lineTo(axisX, offsetY+bh); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // origin cell
+  var ox = offsetX + HALF * cellPx, oy = offsetY + HALF * cellPx;
+  ctx.strokeStyle = 'rgba(255,79,130,0.9)'; ctx.lineWidth = 2;
+  ctx.strokeRect(ox+1, oy+1, cellPx-2, cellPx-2);
+
+  if (cellPx >= 10) {
+    var lfs = Math.max(9, Math.min(13, cellPx * 0.35));
+    ctx.font = 'bold ' + lfs + 'px JetBrains Mono,monospace';
+    ctx.fillStyle = 'rgba(255,79,130,0.7)';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('+Y', axisX, offsetY - 14);
+    ctx.fillText('-Y', axisX, offsetY + bh + 14);
+    ctx.textAlign = 'left';  ctx.fillText('+X', offsetX + bw + 6, axisY);
+    ctx.textAlign = 'right'; ctx.fillText('-X', offsetX - 6, axisY);
+    if (cellPx >= 24 && !grid[HALF][HALF]) {
+      ctx.fillStyle = 'rgba(255,79,130,0.4)';
+      ctx.font = '600 ' + Math.max(8, Math.floor(cellPx*0.22)) + 'px JetBrains Mono,monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('0,0', ox+cellPx/2, oy+cellPx/2);
+    }
+  }
+  ctx.restore();
+}
+
+function paint(gx, gy) {
+  if (gx < 0 || gx >= GRID || gy < 0 || gy >= GRID) return;
+  if (selectedId === '__eraser__') {
+    if (grid[gy][gx] !== null) { grid[gy][gx] = null; placedCount--; }
+  } else {
+    var ct = getCubeById(selectedId);
+    if (!ct) return;
+    if (grid[gy][gx] === null) placedCount++;
+    else if (grid[gy][gx] === ct.type) return;
+    grid[gy][gx] = ct.type;
+  }
+  updatePlacedCount();
+  draw();
+}
+
+canvas.addEventListener('mousedown', function(e) {
+  e.preventDefault();
+  if (e.button === 1 || (e.button === 0 && e.altKey)) {
+    isPanning = true;
+    panStart = { x:e.clientX, y:e.clientY, ox:offsetX, oy:offsetY };
+    canvas.style.cursor = 'grabbing'; return;
+  }
+  var r = canvas.getBoundingClientRect();
+  var pos = canvasToGrid(e.clientX - r.left, e.clientY - r.top);
+  if (e.button === 2) {
+    var gx2 = pos.gx, gy2 = pos.gy;
+    if (gy2 >= 0 && gy2 < GRID && gx2 >= 0 && gx2 < GRID && grid[gy2][gx2] !== null) {
+      grid[gy2][gx2] = null; placedCount--; updatePlacedCount(); draw();
+    }
+    return;
+  }
+  isPainting = true;
+  paint(pos.gx, pos.gy);
+});
+
+canvas.addEventListener('mousemove', function(e) {
+  var r  = canvas.getBoundingClientRect();
+  var mx = e.clientX - r.left, my = e.clientY - r.top;
+  if (isPanning) {
+    offsetX = panStart.ox + (e.clientX - panStart.x);
+    offsetY = panStart.oy + (e.clientY - panStart.y);
+    draw(); return;
+  }
+  var pos = canvasToGrid(mx, my);
+  var gx = pos.gx, gy = pos.gy;
+  if (gx >= 0 && gx < GRID && gy >= 0 && gy < GRID) {
+    var w = toWorld(gx, gy);
+    document.getElementById('hud-x').textContent = w.wx;
+    document.getElementById('hud-y').textContent = w.wy;
+  } else {
+    document.getElementById('hud-x').textContent = '--';
+    document.getElementById('hud-y').textContent = '--';
+  }
+  if (gx !== lastHover.cx || gy !== lastHover.cy) { lastHover = {cx:gx, cy:gy}; draw(); }
+  if (isPainting) paint(gx, gy);
+});
+
+canvas.addEventListener('mouseup',    function() { isPainting = false; isPanning = false; canvas.style.cursor = 'crosshair'; });
+canvas.addEventListener('mouseleave', function() { isPainting = false; isPanning = false; lastHover = {cx:-1,cy:-1}; draw(); });
+canvas.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+canvas.addEventListener('wheel', function(e) {
+  e.preventDefault();
+  var r = canvas.getBoundingClientRect();
+  var mx = e.clientX - r.left, my = e.clientY - r.top;
+  var delta = e.deltaY > 0 ? 0.85 : 1.15;
+  var nz = Math.min(8, Math.max(0.1, zoom * delta));
+  offsetX = mx - (mx - offsetX) * (nz / zoom);
+  offsetY = my - (my - offsetY) * (nz / zoom);
+  zoom = nz;
+  document.getElementById('zoom-label').textContent = Math.round(zoom*100) + '%';
+  draw();
+}, { passive: false });
+
+document.getElementById('btn-zoom-in').addEventListener('click',  function() { zoom=Math.min(8,zoom*1.2); document.getElementById('zoom-label').textContent=Math.round(zoom*100)+'%'; draw(); });
+document.getElementById('btn-zoom-out').addEventListener('click', function() { zoom=Math.max(0.1,zoom/1.2); document.getElementById('zoom-label').textContent=Math.round(zoom*100)+'%'; draw(); });
+
+// SIDEBAR
+function renderSidebar() {
+  var list = document.getElementById('cube-list');
+  var dyn = list.querySelectorAll('.dyn-item');
+  for (var d = 0; d < dyn.length; d++) dyn[d].remove();
+
+  for (var i = 0; i < cubeTypes.length; i++) {
+    (function(ct) {
+      var el = document.createElement('div');
+      el.className = 'cube-item dyn-item' + (selectedId === ct.id ? ' active' : '');
+      el.innerHTML =
+        '<div class="cube-swatch" style="background:' + ct.color + ';color:' + ct.textColor + '">' + ct.type + '</div>' +
+        '<div class="cube-info"><div class="cube-name">' + ct.id + '</div><div class="cube-type">type: "' + ct.type + '"</div></div>' +
+        '<button class="cube-del">&#10005;</button>';
+      el.querySelector('.cube-del').addEventListener('click', function(e) {
+        e.stopPropagation();
+        if (cubeTypes.length <= 1) return;
+        var idx = cubeTypes.indexOf(ct);
+        if (idx !== -1) cubeTypes.splice(idx, 1);
+        if (selectedId === ct.id) selectedId = cubeTypes.length ? cubeTypes[0].id : '__eraser__';
+        renderSidebar(); draw();
+      });
+      el.addEventListener('click', function() { selectedId = ct.id; renderSidebar(); });
+      list.appendChild(el);
+    })(cubeTypes[i]);
+  }
+
+  document.getElementById('eraser-item').classList.toggle('active', selectedId === '__eraser__');
+}
+
+document.getElementById('eraser-item').addEventListener('click', function() { selectedId = '__eraser__'; renderSidebar(); });
+
+// ADD TYPE MODAL
+var modalNew = document.getElementById('modal-new');
+var inpName  = document.getElementById('inp-name');
+var inpType  = document.getElementById('inp-type');
+var inpColor = document.getElementById('inp-color');
+var preview  = document.getElementById('modal-preview');
+var errMsg   = document.getElementById('error-msg');
+
+function updatePreview() {
+  var col = inpColor.value;
+  preview.style.background = col;
+  preview.style.color = contrastColor(col);
+  preview.textContent = inpName.value || 'preview';
+}
+inpName.addEventListener('input',  updatePreview);
+inpColor.addEventListener('input', updatePreview);
+
+document.getElementById('btn-add').addEventListener('click', function() {
+  inpName.value = ''; inpType.value = ''; inpColor.value = '#4fffb0';
+  errMsg.textContent = ''; updatePreview();
+  modalNew.classList.add('open'); inpName.focus();
+});
+document.getElementById('btn-new-cancel').addEventListener('click', function() { modalNew.classList.remove('open'); });
+modalNew.addEventListener('click', function(e) { if (e.target === modalNew) modalNew.classList.remove('open'); });
+document.getElementById('btn-new-ok').addEventListener('click', function() {
+  var name = inpName.value.trim(), type = inpType.value.trim(), color = inpColor.value;
+  if (!name) { errMsg.textContent = 'Identifier required.'; return; }
+  if (!type) { errMsg.textContent = 'Type key required.'; return; }
+  if (getCubeById(name))     { errMsg.textContent = 'Identifier already exists.'; return; }
+  if (getCubeByType(type))   { errMsg.textContent = 'Type key "' + type + '" already used.'; return; }
+  cubeTypes.push({ id:name, type:type, color:color, textColor:contrastColor(color) });
+  selectedId = name;
+  modalNew.classList.remove('open'); renderSidebar();
+});
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' && modalNew.classList.contains('open')) document.getElementById('btn-new-ok').click();
+  if (e.key === 'Escape') {
+    modalNew.classList.remove('open');
+    document.getElementById('modal-import-types').classList.remove('open');
+    document.getElementById('modal-import-map').classList.remove('open');
+  }
+});
+
+// EXPORT TXT
+document.getElementById('btn-export-txt').addEventListener('click', function() {
+  var xs = [], ys = [], types = [];
+  for (var gy = 0; gy < GRID; gy++) {
+    for (var gx = 0; gx < GRID; gx++) {
+      if (grid[gy][gx]) {
+        var w = toWorld(gx, gy);
+        xs.push(w.wx); ys.push(w.wy); types.push(grid[gy][gx]);
+      }
+    }
+  }
+  var header = '# Grid export  x,y,type\n# 0,0=center  up=+Y  right=+X\n# range: -' + HALF + ' to +' + HALF + '\n# placed: ' + xs.length + '\n';
+  var typeLines = cubeTypes.map(function(c){ return '#   ' + c.type + ' = ' + c.id + ' (' + c.color + ')'; }).join('\n');
+  var dataLines = xs.map(function(x,i){ return x + ',' + ys[i] + ',' + types[i]; }).join('\n');
+  var full = header + typeLines + '\n\n' + dataLines;
+  var files = [
+    { name:'grid_x.txt',    data: xs.join('\n')    },
+    { name:'grid_y.txt',    data: ys.join('\n')    },
+    { name:'grid_type.txt', data: types.join('\n') },
+    { name:'grid_full.txt', data: full             }
+  ];
+  for (var f = 0; f < files.length; f++) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([files[f].data], { type:'text/plain' }));
+    a.download = files[f].name; a.click(); URL.revokeObjectURL(a.href);
+  }
+});
+
+// EXPORT MAP JSON
+document.getElementById('btn-export-map').addEventListener('click', function() {
+  var cells = [];
+  for (var gy = 0; gy < GRID; gy++) {
+    for (var gx = 0; gx < GRID; gx++) {
+      if (grid[gy][gx]) { var w = toWorld(gx,gy); cells.push({ x:w.wx, y:w.wy, t:grid[gy][gx] }); }
+    }
+  }
+  var data = {
+    _format: 'gridmap-v1',
+    _note: 'x/y = world coords, 0,0=center, up=+Y, right=+X',
+    grid: GRID, placed: cells.length,
+    types: cubeTypes.map(function(c){ return {id:c.id,type:c.type,color:c.color,textColor:c.textColor}; }),
+    cells: cells
+  };
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], { type:'application/json' }));
+  a.download = 'map.json'; a.click(); URL.revokeObjectURL(a.href);
+});
+
+// EXPORT TYPES JSON
+document.getElementById('btn-export-types').addEventListener('click', function() {
+  var data = {
+    _format: 'gridset-v1',
+    types: cubeTypes.map(function(c){ return {id:c.id,type:c.type,color:c.color,textColor:c.textColor}; })
+  };
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], { type:'application/json' }));
+  a.download = 'cube_types.json'; a.click(); URL.revokeObjectURL(a.href);
+});
+
+// IMPORT TYPES
+var pendingTypes = [];
+document.getElementById('btn-import-types').addEventListener('click', function() { document.getElementById('inp-types-file').click(); });
+document.getElementById('inp-types-file').addEventListener('change', function(e) {
+  var file = e.target.files[0]; if (!file) return; e.target.value = '';
+  var reader = new FileReader();
+  reader.onload = function(evt) {
+    var parsed;
+    try { parsed = JSON.parse(evt.target.result); } catch(err) { alert('Invalid JSON.'); return; }
+    if (!parsed.types || !Array.isArray(parsed.types)) { alert('Not a valid types file.'); return; }
+    var valid = [], invalid = [];
+    for (var i = 0; i < parsed.types.length; i++) {
+      var t = parsed.types[i];
+      if (t.id && t.type && t.color) valid.push(t); else invalid.push(t);
+    }
+    if (!valid.length) { alert('No valid types found.'); return; }
+    pendingTypes = valid;
+    document.getElementById('chk-types-replace').checked = false;
+    var conflicts = 0;
+    for (var v = 0; v < valid.length; v++) {
+      if (getCubeById(valid[v].id) || getCubeByType(valid[v].type)) conflicts++;
+    }
+    document.getElementById('types-summary').textContent =
+      valid.length + ' type' + (valid.length!==1?'s':'') + ' found' +
+      (invalid.length ? ', ' + invalid.length + ' invalid' : '') +
+      (conflicts ? ' - ' + conflicts + ' conflict' + (conflicts!==1?'s':'') : '') + '.';
+    var list = document.getElementById('type-import-list');
+    list.innerHTML = '';
+    for (var j = 0; j < valid.length; j++) {
+      (function(t) {
+        var tc = t.textColor || contrastColor(t.color);
+        var conflict = getCubeById(t.id) || getCubeByType(t.type);
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--border);';
+        row.innerHTML =
+          '<div style="width:28px;height:28px;border-radius:5px;background:'+t.color+';color:'+tc+';display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;flex-shrink:0;border:1px solid rgba(255,255,255,.15)">'+t.type+'</div>' +
+          '<div style="flex:1"><div style="font-size:12px;font-weight:600;color:var(--text)">'+t.id+'</div><div style="font-size:10px;color:var(--muted)">key: "'+t.type+'"</div></div>' +
+          (conflict ? '<span style="font-size:9px;font-weight:700;color:var(--accent2);border:1px solid var(--accent2);border-radius:4px;padding:2px 5px">conflict</span>' : '');
+        list.appendChild(row);
+      })(valid[j]);
+    }
+    document.getElementById('modal-import-types').classList.add('open');
+  };
+  reader.readAsText(file);
+});
+document.getElementById('btn-types-cancel').addEventListener('click', function() {
+  document.getElementById('modal-import-types').classList.remove('open'); pendingTypes = [];
+});
+document.getElementById('modal-import-types').addEventListener('click', function(e) {
+  if (e.target === document.getElementById('modal-import-types')) { document.getElementById('modal-import-types').classList.remove('open'); pendingTypes = []; }
+});
+document.getElementById('btn-types-ok').addEventListener('click', function() {
+  if (!pendingTypes.length) return;
+  if (document.getElementById('chk-types-replace').checked) {
+    cubeTypes = [];
+    for (var i = 0; i < pendingTypes.length; i++) {
+      var t = pendingTypes[i];
+      cubeTypes.push({ id:t.id, type:t.type, color:t.color, textColor:t.textColor||contrastColor(t.color) });
+    }
+    selectedId = cubeTypes[0].id;
+  } else {
+    for (var j = 0; j < pendingTypes.length; j++) {
+      var pt = pendingTypes[j];
+      if (getCubeById(pt.id) || getCubeByType(pt.type)) continue;
+      cubeTypes.push({ id:pt.id, type:pt.type, color:pt.color, textColor:pt.textColor||contrastColor(pt.color) });
+    }
+  }
+  document.getElementById('modal-import-types').classList.remove('open');
+  pendingTypes = []; renderSidebar();
+});
+
+// IMPORT MAP
+var pendingMap = null;
+document.getElementById('btn-import-map').addEventListener('click', function() { document.getElementById('inp-map-file').click(); });
+document.getElementById('inp-map-file').addEventListener('change', function(e) {
+  var file = e.target.files[0]; if (!file) return; e.target.value = '';
+  var reader = new FileReader();
+  reader.onload = function(evt) {
+    var parsed;
+    try { parsed = JSON.parse(evt.target.result); } catch(err) { alert('Invalid JSON.'); return; }
+    if (!parsed.cells || !Array.isArray(parsed.cells)) { alert('Not a valid map file.'); return; }
+    var validCells = [];
+    for (var i = 0; i < parsed.cells.length; i++) {
+      var c = parsed.cells[i];
+      if (typeof c.x === 'number' && typeof c.y === 'number' && c.t) validCells.push(c);
+    }
+    var outOfRange = 0;
+    for (var v = 0; v < validCells.length; v++) {
+      if (Math.abs(validCells[v].x) > HALF || Math.abs(validCells[v].y) > HALF) outOfRange++;
+    }
+    var inRange   = validCells.length - outOfRange;
+    var embedded  = parsed.types || [];
+    var knownKeys = {};
+    for (var k = 0; k < cubeTypes.length; k++) knownKeys[cubeTypes[k].type] = true;
+    for (var m = 0; m < embedded.length; m++) knownKeys[embedded[m].type] = true;
+    var unknownSet = {};
+    for (var u = 0; u < validCells.length; u++) { if (!knownKeys[validCells[u].t]) unknownSet[validCells[u].t] = true; }
+    var unknown = Object.keys(unknownSet);
+    pendingMap = { cells:validCells, embedded:embedded };
+    document.getElementById('map-summary').textContent = '"' + file.name + '" - ' + validCells.length + ' cell' + (validCells.length!==1?'s':'') + ' found.';
+    var stats =
+      '<div><span style="color:var(--accent);font-weight:600">' + inRange + '</span> cells in range</div>' +
+      (outOfRange ? '<div><span style="color:var(--accent2);font-weight:600">' + outOfRange + '</span> out of range (skipped)</div>' : '') +
+      '<div><span style="color:var(--accent);font-weight:600">' + embedded.length + '</span> embedded type' + (embedded.length!==1?'s':'') + '</div>' +
+      (unknown.length ? '<div><span style="color:var(--accent2);font-weight:600">' + unknown.length + '</span> unknown key' + (unknown.length!==1?'s':'') + ': ' + unknown.map(function(k){return '"'+k+'"';}).join(', ') + '</div>' : '');
+    document.getElementById('map-stats').innerHTML = stats;
+    document.getElementById('modal-import-map').classList.add('open');
+  };
+  reader.readAsText(file);
+});
+document.getElementById('btn-map-cancel').addEventListener('click', function() {
+  document.getElementById('modal-import-map').classList.remove('open'); pendingMap = null;
+});
+document.getElementById('modal-import-map').addEventListener('click', function(e) {
+  if (e.target === document.getElementById('modal-import-map')) { document.getElementById('modal-import-map').classList.remove('open'); pendingMap = null; }
+});
+document.getElementById('btn-map-ok').addEventListener('click', function() {
+  if (!pendingMap) return;
+  var cells    = pendingMap.cells;
+  var embedded = pendingMap.embedded;
+  var doTypes  = document.getElementById('chk-map-types').checked;
+  var doReplc  = document.getElementById('chk-map-replace').checked;
+  if (doTypes && embedded.length) {
+    for (var e = 0; e < embedded.length; e++) {
+      var et = embedded[e];
+      if (!et.id || !et.type || !et.color) continue;
+      if (getCubeById(et.id) || getCubeByType(et.type)) continue;
+      cubeTypes.push({ id:et.id, type:et.type, color:et.color, textColor:et.textColor||contrastColor(et.color) });
+    }
+    renderSidebar();
+  }
+  if (doReplc) { for (var r = 0; r < GRID; r++) grid[r].fill(null); placedCount = 0; }
+  for (var ci = 0; ci < cells.length; ci++) {
+    var cell = cells[ci];
+    if (Math.abs(cell.x) > HALF || Math.abs(cell.y) > HALF) continue;
+    var pos = fromWorld(cell.x, cell.y);
+    if (pos.gx < 0 || pos.gx >= GRID || pos.gy < 0 || pos.gy >= GRID) continue;
+    if (grid[pos.gy][pos.gx] === null) placedCount++;
+    grid[pos.gy][pos.gx] = cell.t;
+  }
+  updatePlacedCount();
+  document.getElementById('modal-import-map').classList.remove('open');
+  pendingMap = null; draw();
+});
+
+// CLEAR
+document.getElementById('btn-clear').addEventListener('click', function() {
+  if (!confirm('Clear the entire grid?')) return;
+  for (var r = 0; r < GRID; r++) grid[r].fill(null);
+  placedCount = 0; updatePlacedCount(); draw();
+});
+
+// INIT
+function centerGrid() {
+  var cellPx = CELL * zoom;
+  offsetX = (wrap.clientWidth  - GRID * cellPx) / 2;
+  offsetY = (wrap.clientHeight - GRID * cellPx) / 2;
+}
+
+window.addEventListener('resize', resize);
+renderSidebar();
+resize();
+centerGrid();
+draw();
+</script>
+</body>
+</html>
